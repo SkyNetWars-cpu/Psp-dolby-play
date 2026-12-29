@@ -1,0 +1,32 @@
+name: PSP build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build with PSPSDK
+        run: |
+          docker pull pspdev/pspdev:latest
+          docker run --rm -v "${{ github.workspace }}:/src" -w /src pspdev/pspdev:latest sh -lc 'make -f Makefile.psp'
+      - name: Locate EBOOT.PBP
+        run: |
+          test -f EBOOT.PBP || find . -name EBOOT.PBP -print -quit | grep -q .
+          mkdir -p build-artifact
+          find . -name EBOOT.PBP -type f -exec cp {} build-artifact/ \;
+          test -s build-artifact/EBOOT.PBP
+      - name: Upload EBOOT.PBP
+        uses: actions/upload-artifact@v4
+        with:
+          name: SavageMusic-EBOOT
+          path: build-artifact/EBOOT.PBP
+          if-no-files-found: error
