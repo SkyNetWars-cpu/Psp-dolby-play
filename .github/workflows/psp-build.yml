@@ -36,7 +36,6 @@ jobs:
           test "$(od -An -tx1 -N4 EBOOT.PBP | tr -d ' \\n')" = "00504250"
           test "$(stat -c%s EBOOT.PBP)" -gt 100000
           test -s EBOOT.prx
-          psp-prxgen --help >/dev/null 2>&1 || true
       - name: Upload EBOOT.PBP
         uses: actions/upload-artifact@v4
         with:
