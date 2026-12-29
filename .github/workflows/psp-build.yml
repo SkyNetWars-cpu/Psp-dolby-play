@@ -20,20 +20,24 @@ jobs:
         run: |
           cat patches/russian-ui.patch.gz.part1 patches/russian-ui.patch.gz.part2 | base64 -d | gunzip > /tmp/russian-ui.patch
           git apply --verbose /tmp/russian-ui.patch
+      - name: Fix PSPSDK library ordering
+        run: |
+          # build.mak already appends PSP system libraries; listing these twice
+          # splits import stubs and can produce an EBOOT rejected by the PSP.
+          sed -i 's/ -lpspdisplay//g; s/ -lpspctrl//g' Makefile.psp
       - name: Build with PSPSDK
         run: |
           docker pull pspdev/pspdev:latest
-          sed -i 's/unsigned char\* dst = 0; int toWrite = 0, srcPos = 0;/unsigned char* dst = 0; SceInt32 toWrite = 0, srcPos = 0;/' src/audio/Mp3Player.cpp
-          docker run --rm -v "${{ github.workspace }}:/src" -w /src pspdev/pspdev:latest sh -lc 'export PSPDEV=/usr/local/pspdev; export PATH="$PSPDEV/bin:$PATH"; export PSPSDK="$(psp-config --pspsdk-path)"; make -f Makefile.psp'
-      - name: Locate EBOOT.PBP
+          sed -i 's/unsigned char\\* dst = 0; int toWrite = 0, srcPos = 0;/unsigned char\\* dst = 0; SceInt32 toWrite = 0, srcPos = 0;/' src/audio/Mp3Player.cpp
+          docker run --rm -v "${{ github.workspace }}:/src" -w /src pspdev/pspdev:latest sh -lc 'export PSPDEV=/usr/local/pspdev; export PATH="$PSPDEV/bin:$PATH"; export PSPSDK="$(psp-config --pspsdk-path)"; set -o pipefail; make -f Makefile.psp 2>&1 | tee /tmp/psp-build.log; ! grep -q "stubs out of order" /tmp/psp-build.log'
+      - name: Verify PBP structure
         run: |
-          test -f EBOOT.PBP || find . -name EBOOT.PBP -print -quit | grep -q .
-          mkdir -p build-artifact
-          find . -name EBOOT.PBP -type f -exec cp {} build-artifact/ \;
-          test -s build-artifact/EBOOT.PBP
+          test -s EBOOT.PBP
+          test "$(dd if=EBOOT.PBP bs=1 count=4 2>/dev/null)" = "\\0PBP"
+          test "$(stat -c%s EBOOT.PBP)" -gt 100000
       - name: Upload EBOOT.PBP
         uses: actions/upload-artifact@v4
         with:
           name: SavageMusic-EBOOT-Russian
-          path: build-artifact/EBOOT.PBP
+          path: EBOOT.PBP
           if-no-files-found: error
