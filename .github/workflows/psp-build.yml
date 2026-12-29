@@ -20,11 +20,11 @@ jobs:
         run: |
           cat patches/russian-ui.patch.gz.part1 patches/russian-ui.patch.gz.part2 | base64 -d | gunzip > /tmp/russian-ui.patch
           git apply --verbose /tmp/russian-ui.patch
-      - name: Fix PSPSDK library ordering
+      - name: Put all PSP import libraries at the end
         run: |
-          # build.mak already appends PSP system libraries; listing these twice
-          # splits import stubs and can produce an EBOOT rejected by the PSP.
-          sed -i 's/ -lpspdisplay//g; s/ -lpspctrl//g' Makefile.psp
+          # Non-PSP libraries must precede the contiguous block of PSP stub libraries.
+          sed -i 's|^LIBS = .*|LIBS = -lstdc++ -ljpeg -lpng16 -lz -lm -lpspmp3 -lpspaudiocodec -lpspaudio -lpsputility -lpspgum -lpspgu -lpsppower|' Makefile.psp
+          grep '^LIBS =' Makefile.psp
       - name: Build with PSPSDK
         run: |
           docker pull pspdev/pspdev:latest
@@ -33,8 +33,10 @@ jobs:
       - name: Verify PBP structure
         run: |
           test -s EBOOT.PBP
-          test "$(od -An -tx1 -N4 EBOOT.PBP | tr -d " \\n")" = "00504250"
+          test "$(od -An -tx1 -N4 EBOOT.PBP | tr -d ' \\n')" = "00504250"
           test "$(stat -c%s EBOOT.PBP)" -gt 100000
+          test -s EBOOT.prx
+          psp-prxgen --help >/dev/null 2>&1 || true
       - name: Upload EBOOT.PBP
         uses: actions/upload-artifact@v4
         with:
