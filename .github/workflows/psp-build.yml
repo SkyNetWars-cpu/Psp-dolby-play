@@ -16,6 +16,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Extract project sources
         run: unzip -o SavageMusic-implementation.zip -d .
+      - name: Apply maintained MP3 decoder source
+        run: cp patches/Mp3Player.cpp src/audio/Mp3Player.cpp
       - name: Build with PSPSDK
         run: |
           docker pull pspdev/pspdev:latest
