@@ -21,11 +21,11 @@ Mp3Player::~Mp3Player() { shutdown(); }
 bool Mp3Player::initialize() {
 #ifdef __PSP__
     int rc = sceUtilityLoadModule(PSP_MODULE_AV_AVCODEC);
-    if (rc < 0 && rc != 0x80020139) { error_ = "AV codec module unavailable"; return false; }
+    if (rc < 0 && rc != 0x80020139) { error_ = "Нет модуля аудиокодека"; return false; }
     rc = sceUtilityLoadModule(PSP_MODULE_AV_MP3);
-    if (rc < 0 && rc != 0x80020139) { error_ = "MP3 module unavailable"; return false; }
+    if (rc < 0 && rc != 0x80020139) { error_ = "Нет модуля MP3"; return false; }
     rc = sceMp3InitResource();
-    if (rc < 0 && rc != 0x80671402) { error_ = "sceMp3InitResource failed"; return false; }
+    if (rc < 0 && rc != 0x80671402) { error_ = "Ошибка инициализации MP3"; return false; }
 #endif
     return true;
 }
@@ -50,21 +50,21 @@ bool Mp3Player::open(const std::string& path, DspEngine& dsp) {
     close(); error_.clear(); elapsedSeconds_ = 0; samplesPlayed_ = 0;
 #ifdef __PSP__
     fd_ = sceIoOpen(path.c_str(), PSP_O_RDONLY, 0777);
-    if (fd_ < 0) { error_ = "Cannot open MP3 file"; return false; }
+    if (fd_ < 0) { error_ = "Не удалось открыть MP3"; return false; }
     int end = sceIoLseek32(fd_, 0, SEEK_END);
-    if (end <= 0) { error_ = "Empty or unreadable MP3"; close(); return false; }
+    if (end <= 0) { error_ = "MP3 пустой или не читается"; close(); return false; }
 
     // sceMp3 expects the stream to begin at an MPEG audio frame, not at an
     // ID3v2 metadata header. Many tagged MP3 files otherwise fail sceMp3Init.
     int audioStart = 0;
     unsigned char id3[10];
-    if (sceIoLseek32(fd_, 0, SEEK_SET) < 0) { error_ = "Cannot seek MP3 file"; close(); return false; }
+    if (sceIoLseek32(fd_, 0, SEEK_SET) < 0) { error_ = "Не удалось перейти к аудиоданным MP3"; close(); return false; }
     int headerBytes = sceIoRead(fd_, id3, sizeof(id3));
     if (headerBytes == (int)sizeof(id3) && id3[0] == 'I' && id3[1] == 'D' && id3[2] == '3') {
         // ID3 sizes are 28-bit syncsafe integers. Reject malformed headers
         // instead of handing an arbitrary offset to the hardware decoder.
         if ((id3[6] | id3[7] | id3[8] | id3[9]) & 0x80) {
-            error_ = "Malformed ID3v2 tag"; close(); return false;
+            error_ = "Повреждён тег ID3v2"; close(); return false;
         }
         uint32_t tagSize = (uint32_t(id3[6]) << 21) | (uint32_t(id3[7]) << 14) |
                            (uint32_t(id3[8]) << 7) | uint32_t(id3[9]);
@@ -72,11 +72,11 @@ bool Mp3Player::open(const std::string& path, DspEngine& dsp) {
         // ID3v2.4 can place a 10-byte footer after the tag body.
         if (id3[3] == 4 && (id3[5] & 0x10)) start += 10u;
         if (start >= (uint64_t)end) {
-            error_ = "MP3 contains no audio frames after ID3v2 tag"; close(); return false;
+            error_ = "В MP3 нет аудиоданных после ID3v2"; close(); return false;
         }
         audioStart = (int)start;
     } else if (headerBytes < 0) {
-        error_ = "Cannot read MP3 header"; close(); return false;
+        error_ = "Не удалось прочитать заголовок MP3"; close(); return false;
     }
 
     // A trailing ID3v1 block is metadata, not part of the MPEG stream.
@@ -86,21 +86,21 @@ bool Mp3Player::open(const std::string& path, DspEngine& dsp) {
         if (sceIoRead(fd_, tail, sizeof(tail)) == (int)sizeof(tail) &&
             tail[0] == 'T' && tail[1] == 'A' && tail[2] == 'G') streamEnd -= 128;
     }
-    if (streamEnd <= audioStart) { error_ = "MP3 contains no audio data"; close(); return false; }
+    if (streamEnd <= audioStart) { error_ = "В MP3 нет аудиоданных"; close(); return false; }
 
     SceMp3InitArg arg; std::memset(&arg, 0, sizeof(arg));
     arg.mp3StreamStart = audioStart; arg.mp3StreamEnd = streamEnd;
     arg.mp3Buf = mp3Buffer_; arg.mp3BufSize = sizeof(mp3Buffer_);
     arg.pcmBuf = pcmBuffer_; arg.pcmBufSize = sizeof(pcmBuffer_);
     mp3Handle_ = sceMp3ReserveMp3Handle(&arg);
-    if (mp3Handle_ < 0) { error_ = "Cannot reserve PSP MP3 decoder"; close(); return false; }
-    if (!fillStream()) { error_ = "Cannot prime MP3 stream"; close(); return false; }
+    if (mp3Handle_ < 0) { error_ = "Не удалось запустить декодер MP3 PSP"; close(); return false; }
+    if (!fillStream()) { error_ = "Не удалось подготовить поток MP3"; close(); return false; }
     int rc = sceMp3Init(mp3Handle_);
-    if (rc < 0) { error_ = "Invalid or unsupported MP3 stream"; close(); return false; }
+    if (rc < 0) { error_ = "Формат MP3 повреждён или не поддерживается"; close(); return false; }
     sampleRate_ = (uint32_t)sceMp3GetSamplingRate(mp3Handle_);
     channels_ = (uint32_t)sceMp3GetMp3ChannelNum(mp3Handle_);
     if (sampleRate_ < 8000 || sampleRate_ > 48000 || channels_ < 1 || channels_ > 2) {
-        error_ = "Unsupported MP3 stream parameters"; close(); return false;
+        error_ = "Параметры MP3 не поддерживаются"; close(); return false;
     }
     dsp.configure(sampleRate_, dsp.settings());
     const float frequencies[12]={50,80,125,200,315,500,800,1250,2000,3200,5000,8000};
@@ -109,7 +109,7 @@ bool Mp3Player::open(const std::string& path, DspEngine& dsp) {
     spectrum_.fill(0.0f);
     opened_ = true; paused_ = false; return true;
 #else
-    (void)path; (void)dsp; error_ = "MP3 hardware playback is available on PSP builds"; return false;
+    (void)path; (void)dsp; error_ = "Воспроизведение доступно в версии для PSP"; return false;
 #endif
 }
 void Mp3Player::close() {
@@ -151,7 +151,7 @@ bool Mp3Player::pump(DspEngine& dsp) {
     int bytes = sceMp3Decode(mp3Handle_, &decoded);
     if (bytes <= 0 || !decoded) { close(); return false; }
     const unsigned frames = (unsigned)bytes / (2u * channels_);
-    if (!frames || frames > 1152) { error_ = "Unexpected MP3 decoder block size"; close(); return false; }
+    if (!frames || frames > 1152) { error_ = "Ошибка размера блока декодера MP3"; close(); return false; }
     for (unsigned i=0;i<frames;++i) {
         float l = decoded[i*channels_] * (1.0f / 32768.0f);
         float r = channels_ == 2 ? decoded[i*2+1] * (1.0f / 32768.0f) : l;
@@ -177,10 +177,10 @@ bool Mp3Player::pump(DspEngine& dsp) {
     }
     if (audioFrames_ != (int)frames) {
         if (audioFrames_ > 0) sceAudioSRCChRelease();
-        if (sceAudioSRCChReserve((int)frames, (int)sampleRate_, 2) < 0) { error_ = "Cannot reserve PSP audio output"; close(); return false; }
+        if (sceAudioSRCChReserve((int)frames, (int)sampleRate_, 2) < 0) { error_ = "Не удалось запустить аудиовыход PSP"; close(); return false; }
         audioFrames_ = (int)frames;
     }
-    if (sceAudioSRCOutputBlocking(PSP_AUDIO_VOLUME_MAX, stereoBuffer_) < 0) { error_ = "PSP audio output failed"; close(); return false; }
+    if (sceAudioSRCOutputBlocking(PSP_AUDIO_VOLUME_MAX, stereoBuffer_) < 0) { error_ = "Ошибка аудиовыхода PSP"; close(); return false; }
     samplesPlayed_ += frames; elapsedSeconds_ = (uint32_t)(samplesPlayed_ / sampleRate_);
     if (sceMp3CheckStreamDataNeeded(mp3Handle_) > 0) fillStream();
     return true;
